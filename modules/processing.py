@@ -646,7 +646,7 @@ def program_version() -> str:
     return f"{version}-{release}"
 
 
-def create_infotext(p: "StableDiffusionProcessing", all_prompts, all_seeds, all_subseeds, comments=None, iteration=0, position_in_batch=0, use_main_prompt=False, index=None, all_negative_prompts=None):
+def create_infotext(p: "StableDiffusionProcessing", all_prompts, all_seeds, all_subseeds, comments=None, iteration=0, position_in_batch=0, use_main_prompt=False, index=None, all_negative_prompts=None, job_index=None):
     """
     this function is used to generate the infotext that is stored in the generated images, it's contains the parameters that are required to generate the imagee
     Args:
@@ -660,6 +660,7 @@ def create_infotext(p: "StableDiffusionProcessing", all_prompts, all_seeds, all_
         use_main_prompt: bool
         index: int
         all_negative_prompts: list[str]
+        job_index: int - position of the image in the entire job; defaults to `index`, only needed when the lists passed in are slices for a single batch
 
     Returns: str
 
@@ -695,6 +696,9 @@ def create_infotext(p: "StableDiffusionProcessing", all_prompts, all_seeds, all_
         index = 0
     elif index is None:
         index = position_in_batch + iteration * p.batch_size
+
+    if job_index is None:
+        job_index = index
 
     if all_negative_prompts is None:
         all_negative_prompts = p.all_negative_prompts
@@ -758,12 +762,15 @@ def create_infotext(p: "StableDiffusionProcessing", all_prompts, all_seeds, all_
         }
     )
 
+    # list values and callables cover the entire job, whereas `index` may be relative to the current batch
+    callable_args = {**locals(), "index": job_index}
+
     for key, value in generation_params.items():
         try:
             if isinstance(value, list):
-                generation_params[key] = value[index]
+                generation_params[key] = value[job_index]
             elif callable(value):
-                generation_params[key] = value(**locals())
+                generation_params[key] = value(**callable_args)
         except Exception:
             errors.report(f'Error creating infotext for key "{key}"', exc_info=True)
             generation_params[key] = None
@@ -807,6 +814,7 @@ def process_images(p: StableDiffusionProcessing) -> Processed:
             p.override_settings.pop("sd_model_checkpoint", None)
 
         _vae_override = p.override_settings.pop("sd_vae", None)
+        _vae_path = sd_vae.resolve_vae(_vae_override)
 
         # apply any options overrides
         set_config(p.override_settings, is_api=True, run_callbacks=False, save_config=False, disable_log=hasattr(p, "is_xyz_pass"))
@@ -817,15 +825,15 @@ def process_images(p: StableDiffusionProcessing) -> Processed:
             pass
         else:
             manage_model_and_prompt_cache(p)
-            if _vae_override is not None:
+            if _vae_path is not None:
                 global _overridden_modules
                 _overridden_modules = shared.opts.forge_additional_modules.copy()
                 for module in shared.opts.forge_additional_modules:
                     if module in sd_vae.vae_dict.values():
                         _overridden_modules.remove(module)
                         break
-                if sd_vae.reload_vae_weights(_vae_override):
-                    _overridden_modules.append(_vae_override)
+                if sd_vae.reload_vae_weights(_vae_path):
+                    _overridden_modules.append(_vae_path)
 
         # backwards compatibility, fix sampler and scheduler if invalid
         sd_samplers.fix_p_invalid_sampler_and_scheduler(p)
@@ -840,6 +848,7 @@ def process_images(p: StableDiffusionProcessing) -> Processed:
         if _vae_override is not None:
             sd_vae.restore_vae_weights()
             _overridden_modules = None
+            p.override_settings["sd_vae"] = _vae_override  # scripts may call process_images multiple times with the same p
 
     return res
 
@@ -981,10 +990,11 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
             sigmas_backup = None
             try:
                 if (opts.sd_noise_schedule == "Zero Terminal SNR" or getattr(p.sd_model.model_config, "ztsnr", False)) and p is not None:
-                    p.extra_generation_params["Noise Schedule"] = "Zero Terminal SNR"
                     predictor = p.sd_model.forge_objects.unet.model.predictor
-                    sigmas_backup = predictor.sigmas
-                    predictor.set_sigmas(rescale_zero_terminal_snr_sigmas(sigmas_backup))
+                    if hasattr(predictor, "set_sigmas"):  # not applicable to flow models
+                        p.extra_generation_params["Noise Schedule"] = "Zero Terminal SNR"
+                        sigmas_backup = predictor.sigmas
+                        predictor.set_sigmas(rescale_zero_terminal_snr_sigmas(sigmas_backup))
 
                 samples_ddim = p.sample(conditioning=p.c, unconditional_conditioning=p.uc, seeds=p.seeds, subseeds=p.subseeds, subseed_strength=p.subseed_strength, prompts=p.prompts)
 
@@ -1030,12 +1040,14 @@ def process_images_inner(p: StableDiffusionProcessing) -> Processed:
                 x_samples_ddim = batch_params.images
 
             def infotext(index=0, use_main_prompt=False):
+                job_index = 0 if use_main_prompt else n * p.batch_size + index
+
                 if opts.save_prompt_comments and hasattr(p, "_all_prompts_c") and hasattr(p, "_all_negative_prompts_c"):
                     _prompts = p._all_prompts_c[n * p.batch_size : (n + 1) * p.batch_size]
                     _negative_prompts = p._all_negative_prompts_c[n * p.batch_size : (n + 1) * p.batch_size]
-                    return create_infotext(p, _prompts, p.seeds, p.subseeds, use_main_prompt=False, index=index, all_negative_prompts=_negative_prompts)
+                    return create_infotext(p, _prompts, p.seeds, p.subseeds, use_main_prompt=False, index=index, all_negative_prompts=_negative_prompts, job_index=job_index)
 
-                return create_infotext(p, p.prompts, p.seeds, p.subseeds, use_main_prompt=use_main_prompt, index=index, all_negative_prompts=p.negative_prompts)
+                return create_infotext(p, p.prompts, p.seeds, p.subseeds, use_main_prompt=use_main_prompt, index=index, all_negative_prompts=p.negative_prompts, job_index=job_index)
 
             save_samples = p.save_samples(is_video=_is_video)
             if _is_video:
@@ -1385,7 +1397,7 @@ class StableDiffusionProcessingTxt2Img(StableDiffusionProcessing):
             samples = self.sampler.sample(self, x, conditioning, unconditional_conditioning, image_conditioning=self.txt2img_image_conditioning(x))
             del x
 
-            if not self.enable_hr:
+            if not self.enable_hr or shared.state.interrupted:  # skip the decoding & model reload when interrupted
                 return samples
 
             devices.torch_gc()
@@ -1401,7 +1413,8 @@ class StableDiffusionProcessingTxt2Img(StableDiffusionProcessing):
         fp_additional_modules = getattr(shared.opts, "forge_additional_modules")
 
         reload = False
-        if "Use same choices" not in (getattr(self, "hr_additional_modules", []) or []):
+        # None (the API default) means the option was not specified, as opposed to [] which means "Built-in"
+        if self.hr_additional_modules is not None and "Use same choices" not in self.hr_additional_modules:
             modules_changed = main_entry.modules_change(self.hr_additional_modules, preset=None, save=False, refresh=False)
             if modules_changed:
                 reload = True
@@ -1787,6 +1800,7 @@ class StableDiffusionProcessingImg2Img(StableDiffusionProcessing):
 
             image = images.flatten(img, opts.img2img_background_color)
             _image_size: tuple[int, int] = image.size
+            _crop_region = crop_region  # init_images share the same mask; do not accumulate the scaling below
 
             if crop_region is None and self.resize_mode != 3:  # Whole picture / img2img
                 image = images.resize_image(self.resize_mode, image, self.width, self.height)
@@ -1798,15 +1812,16 @@ class StableDiffusionProcessingImg2Img(StableDiffusionProcessing):
                 pre_scale: float = _scales[0]
                 assert pre_scale % 0.25 == 0, "Inpaint only supports Scale divisible by 0.25"
 
+                _orig_mask = orig_mask
                 if pre_scale != 1.0 and opts.img2img_inpaint_precise_mask:
                     h, w = orig_mask.shape
-                    orig_mask = cv2.resize(orig_mask, (round(w * pre_scale), round(h * pre_scale)), interpolation=cv2.INTER_LINEAR)
+                    _orig_mask = cv2.resize(orig_mask, (round(w * pre_scale), round(h * pre_scale)), interpolation=cv2.INTER_LINEAR)
 
                 if self.mask_for_overlay.size != image.size:
                     self.mask_for_overlay = images.resize_image(self.resize_mode, self.mask_for_overlay, image.width, image.height)
 
                 if opts.img2img_inpaint_precise_mask:
-                    self.overlay_images.append((image.copy(), orig_mask))
+                    self.overlay_images.append((image.copy(), _orig_mask))
                 else:
                     image_masked = Image.new("RGBa", (image.width, image.height))
                     image_masked.paste(image.convert("RGBA").convert("RGBa"), mask=ImageOps.invert(self.mask_for_overlay.convert("L")))
@@ -1814,10 +1829,10 @@ class StableDiffusionProcessingImg2Img(StableDiffusionProcessing):
 
             if crop_region is not None:  # Only masked
                 if pre_scale != 1.0:
-                    crop_region = tuple(round(c * pre_scale) for c in crop_region)
-                    x1, y1, x2, y2 = crop_region
+                    _crop_region = tuple(round(c * pre_scale) for c in crop_region)
+                    x1, y1, x2, y2 = _crop_region
                     self.paste_to = (x1, y1, x2 - x1, y2 - y1)
-                image = image.crop(crop_region)
+                image = image.crop(_crop_region)
                 image = images.resize_image(2, image, self.width, self.height)
 
             if image_mask is not None and self.inpainting_fill != 1:

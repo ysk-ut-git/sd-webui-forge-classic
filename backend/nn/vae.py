@@ -31,7 +31,8 @@ class DiagonalGaussianDistribution:
             self.var = self.std = torch.zeros_like(self.mean).to(device=self.parameters.device)
 
     def sample(self):
-        return torch.addcmul(self.mean, self.std, torch.randn(self.mean.shape).to(device=self.parameters.device))
+        generator = torch.Generator().manual_seed(0)  # same image -> same latent
+        return torch.addcmul(self.mean, self.std, torch.randn(self.mean.shape, generator=generator).to(device=self.parameters.device))
 
     def mode(self):
         return self.mean

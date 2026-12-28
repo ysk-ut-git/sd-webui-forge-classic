@@ -292,7 +292,7 @@ class DictWithShape(dict):
 def reconstruct_cond_batch(c: list[list[ScheduledPromptConditioning]], current_step):
     tensors = []
     for cond_schedule in c:
-        target_index = 0
+        target_index = len(cond_schedule) - 1  # stay on the last prompt if the sampler evaluates more than expected
         for current, entry in enumerate(cond_schedule):
             if current_step <= entry.end_at_step:
                 target_index = current
@@ -324,7 +324,7 @@ def reconstruct_multicond_batch(c: MulticondLearnedConditioning, current_step: i
         conds_for_batch = []
 
         for composable_prompt in composable_prompts:
-            target_index = 0
+            target_index = len(composable_prompt.schedules) - 1
             for current, entry in enumerate(composable_prompt.schedules):
                 if current_step <= entry.end_at_step:
                     target_index = current

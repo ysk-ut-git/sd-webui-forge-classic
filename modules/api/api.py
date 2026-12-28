@@ -9,6 +9,7 @@ from io import BytesIO
 from secrets import compare_digest
 from threading import Lock
 from typing import Any, Union, get_args, get_origin
+from urllib.parse import urljoin
 
 import piexif
 import piexif.helper
@@ -19,7 +20,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from PIL import PngImagePlugin
+from PIL import Image, PngImagePlugin
 
 import modules.shared as shared
 import modules.textual_inversion.textual_inversion
@@ -60,7 +61,7 @@ def verify_url(url):
 
     try:
         parsed_url = urlparse(url)
-        domain_name = parsed_url.netloc
+        domain_name = parsed_url.hostname  # without port and credentials
         host = socket.gethostbyname_ex(domain_name)
         for ip in host[2]:
             ip_addr = ipaddress.ip_address(ip)
@@ -72,16 +73,29 @@ def verify_url(url):
     return True
 
 
+def fetch_url(url, headers, max_redirects=5):
+    if not opts.api_forbid_local_requests:
+        return requests.get(url, timeout=30, headers=headers)
+
+    # validate every redirect as well; otherwise a global url could simply redirect to a local resource
+    for _ in range(max_redirects + 1):
+        if not verify_url(url):
+            raise HTTPException(status_code=500, detail="Request to local resource not allowed")
+        response = requests.get(url, timeout=30, headers=headers, allow_redirects=False)
+        if not response.is_redirect:
+            return response
+        url = urljoin(url, response.headers["location"])
+
+    raise HTTPException(status_code=500, detail="Too many redirects")
+
+
 def decode_base64_to_image(encoding):
     if encoding.startswith("http://") or encoding.startswith("https://"):
         if not opts.api_enable_requests:
             raise HTTPException(status_code=500, detail="Requests not allowed")
 
-        if opts.api_forbid_local_requests and not verify_url(encoding):
-            raise HTTPException(status_code=500, detail="Request to local resource not allowed")
-
         headers = {"user-agent": opts.api_useragent} if opts.api_useragent else {}
-        response = requests.get(encoding, timeout=30, headers=headers)
+        response = fetch_url(encoding, headers)
         try:
             image = images.read(BytesIO(response.content))
             return image
@@ -119,6 +133,12 @@ def encode_pil_to_base64(image):
                 image.save(output_bytes, format="JPEG", exif=exif_bytes, quality=opts.jpeg_quality)
             else:
                 image.save(output_bytes, format="WEBP", exif=exif_bytes, quality=opts.jpeg_quality, lossless=opts.webp_lossless)
+
+        elif opts.samples_format.lower() in ("avif", "jxl", "heif"):
+            parameters = image.info.get("parameters", None)
+            exif_bytes = piexif.dump({"Exif": {piexif.ExifIFD.UserComment: piexif.helper.UserComment.dump(parameters or "", encoding="unicode")}})
+            image_format = Image.registered_extensions()[f".{opts.samples_format.lower()}"]
+            image.save(output_bytes, format=image_format, exif=exif_bytes, quality=opts.jpeg_quality)
 
         else:
             raise HTTPException(status_code=500, detail="Invalid image format")

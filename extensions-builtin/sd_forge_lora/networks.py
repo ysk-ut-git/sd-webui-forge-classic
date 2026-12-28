@@ -103,7 +103,7 @@ def load_lora_for_models(model: "UnetPatcher", clip: "CLIP", lora: dict[str, tor
     if model is not None and len(lora_unet) > 0:
         new_model = model.clone()
         loaded_keys = new_model.add_patches(filename=filename, patches=lora_unet, strength_patch=strength_model, online_mode=online_mode)
-        skipped_keys = [item for item in lora_unet if item not in loaded_keys]
+        skipped_keys = lora_unet.keys() - loaded_keys
         if len(skipped_keys) / len(lora_unet) > 0.25:
             logger.warning(f"[LORA] Mismatch {filename} for {model_flag}-UNet with {len(skipped_keys)} keys mismatched in {len(loaded_keys)} keys")
         else:
@@ -113,7 +113,7 @@ def load_lora_for_models(model: "UnetPatcher", clip: "CLIP", lora: dict[str, tor
     if clip is not None and len(lora_clip) > 0:
         new_clip = clip.clone()
         loaded_keys = new_clip.add_patches(filename=filename, patches=lora_clip, strength_patch=strength_clip, online_mode=online_mode)
-        skipped_keys = [item for item in lora_clip if item not in loaded_keys]
+        skipped_keys = lora_clip.keys() - loaded_keys
         if len(skipped_keys) / len(lora_clip) > 0.25:
             logger.warning(f"[LORA] Mismatch {filename} for {model_flag}-CLIP with {len(skipped_keys)} keys mismatched in {len(loaded_keys)} keys")
         else:

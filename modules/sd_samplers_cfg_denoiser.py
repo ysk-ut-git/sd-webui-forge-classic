@@ -138,7 +138,7 @@ class CFGDenoiser(torch.nn.Module):
         if self._refiner_pass:
             cond_scale = self.p.refiner_cfg or cond_scale
 
-        if 0 < self.step / self.total_steps <= opts.skip_early_cond:
+        if self.step / self.total_steps < opts.skip_early_cond:
             cond_scale = 1.0
             self.p.extra_generation_params["Skip Early CFG"] = opts.skip_early_cond
         elif (self.step % 2 or opts.s_min_uncond_all) and (0 < sigma[0] < s_min_uncond):

@@ -10,6 +10,7 @@ import os
 import re
 import string
 import subprocess
+import sys
 import time
 from collections import namedtuple
 
@@ -82,8 +83,8 @@ def split_grid(image: Image.Image, tile_w: int = 512, tile_h: int = 512, overlap
     non_overlap_width = tile_w - overlap
     non_overlap_height = tile_h - overlap
 
-    cols = math.ceil((w - overlap) / non_overlap_width)
-    rows = math.ceil((h - overlap) / non_overlap_height)
+    cols = max(1, math.ceil((w - overlap) / non_overlap_width))
+    rows = max(1, math.ceil((h - overlap) / non_overlap_height))
 
     dx = (w - tile_w) / (cols - 1) if cols > 1 else 0
     dy = (h - tile_h) / (rows - 1) if rows > 1 else 0
@@ -95,13 +96,13 @@ def split_grid(image: Image.Image, tile_w: int = 512, tile_h: int = 512, overlap
         y = int(row * dy)
 
         if y + tile_h >= h:
-            y = h - tile_h
+            y = max(0, h - tile_h)
 
         for col in range(cols):
             x = int(col * dx)
 
             if x + tile_w >= w:
-                x = w - tile_w
+                x = max(0, w - tile_w)
 
             tile = image.crop((x, y, x + tile_w, y + tile_h))
 
@@ -606,6 +607,9 @@ def _process_alpha(image: Image.Image) -> Image.Image:
     return Image.merge("RGBA", (*rgb.split(), alpha))
 
 
+PNG_COMPRESS_LEVEL = 4  # about twice as fast as 6 (default) for roughly the same size; always lossless
+
+
 def save_image_with_geninfo(image, geninfo, filename, extension=None, existing_pnginfo=None, pnginfo_section_name="parameters"):
     """
     Saves image to filename, including geninfo as text information for generation info.
@@ -622,14 +626,15 @@ def save_image_with_geninfo(image, geninfo, filename, extension=None, existing_p
     if extension.lower() == ".png":
         existing_pnginfo = existing_pnginfo or {}
         if opts.enable_pnginfo:
-            existing_pnginfo[pnginfo_section_name] = geninfo
+            if geninfo is not None:
+                existing_pnginfo[pnginfo_section_name] = geninfo
             pnginfo_data = PngImagePlugin.PngInfo()
             for k, v in (existing_pnginfo or {}).items():
                 pnginfo_data.add_text(k, str(v))
         else:
             pnginfo_data = None
 
-        image.save(filename, format=image_format, quality=opts.jpeg_quality, pnginfo=pnginfo_data)
+        image.save(filename, format=image_format, compress_level=PNG_COMPRESS_LEVEL, pnginfo=pnginfo_data)
 
     elif extension.lower() in (".jpg", ".jpeg", ".webp"):
         if image.mode == "RGBA" and extension.lower() in (".jpg", ".jpeg"):
@@ -647,7 +652,7 @@ def save_image_with_geninfo(image, geninfo, filename, extension=None, existing_p
             )
 
             piexif.insert(exif_bytes, filename)
-    elif extension.lower() in (".avif", ".jxl"):
+    elif extension.lower() in (".avif", ".jxl", ".heif"):
         if opts.enable_pnginfo and geninfo is not None:
             exif_bytes = piexif.dump(
                 {
@@ -776,8 +781,11 @@ def save_image(image, path, basename, seed=None, prompt=None, extension="png", i
 
     fullfn_without_extension, extension = os.path.splitext(params.filename)
     if hasattr(os, "statvfs"):
-        max_name_len = os.statvfs(path).f_namemax
-        fullfn_without_extension = fullfn_without_extension[: max_name_len - max(4, len(extension))]
+        # the limit applies to the name of the file (in bytes) rather than to the full path
+        max_name_len = os.statvfs(path).f_namemax - max(4, len(extension))
+        _dir, _name = os.path.split(fullfn_without_extension)
+        _name = os.fsencode(_name)[:max_name_len].decode(sys.getfilesystemencoding(), errors="ignore")
+        fullfn_without_extension = os.path.join(_dir, _name)
         params.filename = fullfn_without_extension + extension
         fullfn = params.filename
 
@@ -844,7 +852,7 @@ def read_info_from_image(image: Image.Image) -> tuple[str | None, dict]:
 
         geninfo = items.pop("parameters", None)
 
-        if "exif" in items:
+        if items.get("exif"):  # HEIF without metadata has `None`
             exif_data = items["exif"]
             try:
                 exif = piexif.load(exif_data)
@@ -1038,7 +1046,7 @@ def save_video(p, frames: list[np.ndarray], fps: int = 16, *, basename: str = ""
     proc.wait()
 
     if opts.save_txt and info is not None:
-        txt_fullfn = os.path.join(folder, f"{file_decoration}.txt")
+        txt_fullfn = f"{os.path.splitext(fullfn)[0]}.txt"
         with open(txt_fullfn, "w", encoding="utf8") as file:
             file.write(f"{info}\n")
 

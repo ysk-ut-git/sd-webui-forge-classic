@@ -256,6 +256,7 @@ def requirements_met(requirements_file):
 
     import importlib.metadata
 
+    import packaging.markers
     import packaging.version
 
     with open(requirements_file, "r", encoding="utf8") as file:
@@ -264,6 +265,10 @@ def requirements_met(requirements_file):
                 continue
 
             if (m := re.match(re_requirement, line)) is None:
+                continue
+
+            marker = line[m.end() :].split("#", 1)[0].strip()
+            if marker.startswith(";") and not packaging.markers.Marker(marker[1:].strip()).evaluate():
                 continue
 
             package = m.group(1)
@@ -401,7 +406,12 @@ y = x.mul(2.0).cpu()
         startup_timer.record("install ngrok")
 
     if not is_installed("gradio"):
-        run_pip(f"install {gradio_package}", "gradio")
+        if sys.version_info >= (3, 14) and "GRADIO_PACKAGE" not in os.environ:
+            # gradio 4 requires pillow<11, which has no wheel for Python 3.14
+            run_pip(f'install -r "{os.path.join(script_path, "requirements-gradio-py314.txt")}"', "gradio dependencies")
+            run_pip(f"install --no-deps {gradio_package} gradio_client==1.2.0", "gradio")
+        else:
+            run_pip(f"install {gradio_package}", "gradio")
 
     if not os.path.isfile(requirements_file):
         requirements_file = os.path.join(script_path, requirements_file)

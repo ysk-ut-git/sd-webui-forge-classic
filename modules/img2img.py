@@ -56,6 +56,8 @@ def process_batch(p: StableDiffusionProcessingImg2Img, input, output_dir, inpain
     height = p.height
     override_settings = p.override_settings
     sd_model_checkpoint_override = get_closet_checkpoint_match(override_settings.get("sd_model_checkpoint", None))
+    # p.init() modifies these; reset them so that the state of one image does not leak into the next
+    initial_state = {k: getattr(p, k) for k in ("inpaint_full_res", "mask", "nmask", "mask_for_overlay", "overlay_images", "paste_to", "init_latent", "denoising_strength", "resize_mode")}
     batch_results = None
     discard_further_results = False
     for i, image in enumerate(batch_images):
@@ -65,6 +67,9 @@ def process_batch(p: StableDiffusionProcessingImg2Img, input, output_dir, inpain
 
         if state.interrupted or state.stopping_generation:
             break
+
+        for k, v in initial_state.items():
+            setattr(p, k, v)
 
         try:
             img = images.read(image)
@@ -116,9 +121,11 @@ def process_batch(p: StableDiffusionProcessingImg2Img, input, output_dir, inpain
                     info_img = images.read(info_img_path)
                 geninfo, _ = images.read_info_from_image(info_img)
                 _orig: str = shared.opts.infotext_styles
-                shared.opts.infotext_styles = "Ignore"
-                parsed_parameters = parse_generation_parameters(geninfo)
-                shared.opts.infotext_styles = _orig
+                try:
+                    shared.opts.infotext_styles = "Ignore"
+                    parsed_parameters = parse_generation_parameters(geninfo)
+                finally:
+                    shared.opts.infotext_styles = _orig
                 parsed_parameters = {k: v for k, v in parsed_parameters.items() if k in (png_info_props or [])}
             except Exception:
                 parsed_parameters = {}
@@ -144,7 +151,7 @@ def process_batch(p: StableDiffusionProcessingImg2Img, input, output_dir, inpain
             if model_info is not None:
                 p.override_settings["sd_model_checkpoint"] = model_info.name
             elif sd_model_checkpoint_override:
-                p.override_settings["sd_model_checkpoint"] = sd_model_checkpoint_override
+                p.override_settings["sd_model_checkpoint"] = sd_model_checkpoint_override.name
             else:
                 p.override_settings.pop("sd_model_checkpoint", None)
 

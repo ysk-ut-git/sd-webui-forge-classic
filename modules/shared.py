@@ -15,7 +15,8 @@ if TYPE_CHECKING:
 cmd_opts = shared_cmd_options.cmd_opts
 parser = shared_cmd_options.parser
 
-batch_cond_uncond = True  # shared.opts.batch_cond_uncond
+# properties of shared_items.Shared ; do not assign a value, as Python 3.14 would return it instead of calling the property
+batch_cond_uncond: bool
 parallel_processing_allowed = True
 styles_filename = cmd_opts.styles_file = cmd_opts.styles_file if len(cmd_opts.styles_file) > 0 else [os.path.join(data_path, "styles.csv"), os.path.join(data_path, "styles_integrated.csv")]
 config_filename = cmd_opts.ui_settings_file
@@ -37,7 +38,7 @@ options_templates: dict = None
 opts: options.Options = None
 restricted_opts: set[str] = None
 
-sd_model: "ForgeDiffusionEngine" = None
+sd_model: "ForgeDiffusionEngine"  # see batch_cond_uncond above
 
 settings_components: dict = None
 """assigned from ui.py, a mapping on setting names to gradio components responsible for those settings"""

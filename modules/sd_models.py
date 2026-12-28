@@ -57,8 +57,8 @@ class CheckpointInfo:
         name: str = os.path.basename(filename)
         for _dir in abs_ckpt_dirs:
             # Ensure both paths are absolute for consistent string comparison, fixing issues with relative paths like ../
-            if abspath.startswith(_dir):
-                name = abspath.replace(_dir, "")
+            if abspath.startswith(os.path.join(_dir, "")):  # with trailing separator, so that "ckpt" does not match "ckpt-xl"
+                name = abspath[len(_dir) :]
                 break
 
         name = name.strip("/").strip("\\")

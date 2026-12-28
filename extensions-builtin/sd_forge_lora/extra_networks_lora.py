@@ -18,7 +18,8 @@ class ExtraNetworkLora(extra_networks.ExtraNetwork):
     def activate(self, p: "StableDiffusionProcessing", params_list: list["extra_networks.ExtraNetworkParams"]):
         additional: str = shared.opts.sd_lora
         if additional != "None" and additional in networks.available_networks and not any(x for x in params_list if x.items[0] == additional):
-            p.all_prompts = [x + f"<lora:{additional}:{shared.opts.extra_networks_default_multiplier}>" for x in p.all_prompts]
+            tag = f"<lora:{additional}:{shared.opts.extra_networks_default_multiplier}>"
+            p.all_prompts = [x if tag in x else x + tag for x in p.all_prompts]  # Hires. fix activates again
             params_list.append(extra_networks.ExtraNetworkParams(items=[additional, shared.opts.extra_networks_default_multiplier]))
 
         names: list[str] = []
