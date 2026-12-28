@@ -1,0 +1,109 @@
+# 修正版の導入手順(Windows・初心者向け)
+
+Forge NeoとADetailer-Neoの修正版に切り替える手順です。モデル、生成画像、設定はそのまま残り、いつでも元に戻せます。
+
+> 修正版はCPU上の模擬テストだけで確認しています。GPUでの実際の生成は、この手順で初めて試すことになります。
+
+## 1. 準備
+1. いまの状態で1枚生成し、**シード、設定、生成時間**を控えます(あとで比べます)。
+2. Forge Neoを終了します。黒い画面も閉じます。
+
+## 2. Forge Neo本体を切り替える
+1. `webui-user.bat` があるフォルダを開きます。
+2. フォルダ上部のアドレス欄に `cmd` と入力し、Enterを押します。
+3. 開いた黒い画面で、1行ずつ実行します。
+
+```
+git status
+git remote add myfork https://github.com/ysk-ut-git/sd-webui-forge-classic
+git fetch myfork
+git switch -c my-fixes --track myfork/my-fixes
+```
+
+`git status` で `not a git repository` と出たら、「6. ZIPで入れた場合」へ進みます。
+
+## 3. ADetailerを切り替える
+1. Forge Neoの `extensions` フォルダの中にある、ADetailerのフォルダを開きます。
+2. 同じように `cmd` を開き、`git remote -v` を実行します。
+
+**`Haoming02/ADetailer-Neo` と表示された場合**
+
+```
+git remote add myfork https://github.com/ysk-ut-git/adetailer-neo
+git fetch myfork
+git switch -c my-fixes --track myfork/my-fixes
+```
+
+**違う名前が表示された場合、またはADetailerがない場合**
+
+1. 古いADetailerのフォルダを、`extensions` の外(デスクトップなど)へ移します。削除はしません。
+2. `extensions` フォルダで `cmd` を開き、次を実行します。
+
+```
+git clone -b my-fixes https://github.com/ysk-ut-git/adetailer-neo ADetailer-Neo
+```
+
+別の版の設定値が残っていると、うまく動かないことがあります。その場合は設定画面のADetailerの項目を見直します。
+
+## 4. 確認
+1. 両方のフォルダで `git status` を実行し、`On branch my-fixes` と出ることを確かめます。
+2. `webui-user.bat` で起動します。
+3. 控えたシードと設定で1枚生成し、次を確かめます。
+   - 前と同じ画像になる
+   - 進捗に「Inpainting 1/3」のように表示され、100%から戻らない
+
+次の場合は、同じシードでも画像が変わります(不具合の修正によるもの)。
+- サンプラーがDPM++ 2s a RFかKohaku LoNyu Yogで、`[A:B:0.5]` のようなプロンプト編集を使う
+- VAEの縮小率が8倍でないモデルで、シードのリサイズを使う
+- Hires. fixやimg2imgでSpectrumを使う
+
+## 5. さらに速くする設定
+どれも画像が変わります。**1つずつ変えて**、画質と時間を比べます。
+
+| 順番 | 場所 | 変更 | 計算量の目安 |
+|---|---|---|---|
+| 1 | 生成画面のHires. fix | 「Hires steps」を0から12前後に | Hires部分が約60%減(1回目が30ステップの場合) |
+| 2 | Settings → ADetailer | 「Maximum inpainting resolution in Megapixels」を0.5〜0.6に | 0.5で顔部分が約55%減 |
+| 3 | Settings → ADetailer | 「Skip regions that would be enlarged by less than this ratio」を1.0〜1.2に | 飛ばした顔の分がゼロに |
+| 4 | 生成画面のSpectrum Integrated | 有効にし、Settings → ADetailerの「Names of Script to apply to ADetailer」の末尾に `,spectrum` を追加 | 1回目 約37%減、Hires 約20%減、顔 約23%減 |
+
+2は、ADetailerの「Use separate width/height」がオフのときだけ効きます。
+
+## 6. ZIPで入れた場合
+1. [git](https://git-scm.com/downloads) を入れます。
+2. 置きたい場所で `cmd` を開き、次を実行します。
+
+```
+git clone -b my-fixes https://github.com/ysk-ut-git/sd-webui-forge-classic sd-webui-forge-neo-fixed
+```
+
+3. 新しいフォルダの `webui-user.bat` をメモ帳で開き、`set COMMANDLINE_ARGS=` の後ろに、元のモデルの場所を書きます。
+
+```
+set COMMANDLINE_ARGS=--model-ref "D:\元のフォルダ\models"
+```
+
+4. 「3. ADetailerを切り替える」の後半(`git clone`)を、新しいフォルダの `extensions` で実行します。
+5. `webui-user.bat` で起動します。初回は部品を自動で入れるので時間がかかります。Pythonの準備は、このリポジトリの `README.md` の「Installation」を見ます。
+
+## 7. 元に戻す
+| フォルダ | 実行する行 |
+|---|---|
+| Forge Neo | `git switch neo` |
+| ADetailer | `git switch main` |
+
+古いADetailerを移した場合は、新しい `ADetailer-Neo` フォルダを `extensions` の外へ出し、古いフォルダを戻します。
+
+## 8. あとから更新する
+修正版が新しくなったら、両方のフォルダで `git pull` を実行します。公式の更新は自動では入りません。取り込むには、修正版との統合作業が必要です。
+
+## 困ったとき
+| 表示 | 対応 |
+|---|---|
+| `remote myfork already exists` | 追加済みです。次の行へ進みます |
+| `a branch named 'my-fixes' already exists` | `git switch my-fixes` を実行します |
+| `would be overwritten` | 自分で変更したファイルとぶつかっています。何も変わっていないので、そこで止めます |
+| `git` が見つからない | [git](https://git-scm.com/downloads) を入れ、黒い画面を開き直します |
+| それ以外 | 黒い画面の文字をそのまま保存し、相談します |
+
+Stability Matrixで入れた場合は、使っている間はStability Matrix側の「更新」を押しません。修正版から切り替わることがあります。
