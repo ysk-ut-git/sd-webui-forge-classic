@@ -607,6 +607,9 @@ def _process_alpha(image: Image.Image) -> Image.Image:
     return Image.merge("RGBA", (*rgb.split(), alpha))
 
 
+PNG_COMPRESS_LEVEL = 4  # about twice as fast as 6 (default) for roughly the same size; always lossless
+
+
 def save_image_with_geninfo(image, geninfo, filename, extension=None, existing_pnginfo=None, pnginfo_section_name="parameters"):
     """
     Saves image to filename, including geninfo as text information for generation info.
@@ -623,14 +626,15 @@ def save_image_with_geninfo(image, geninfo, filename, extension=None, existing_p
     if extension.lower() == ".png":
         existing_pnginfo = existing_pnginfo or {}
         if opts.enable_pnginfo:
-            existing_pnginfo[pnginfo_section_name] = geninfo
+            if geninfo is not None:
+                existing_pnginfo[pnginfo_section_name] = geninfo
             pnginfo_data = PngImagePlugin.PngInfo()
             for k, v in (existing_pnginfo or {}).items():
                 pnginfo_data.add_text(k, str(v))
         else:
             pnginfo_data = None
 
-        image.save(filename, format=image_format, quality=opts.jpeg_quality, pnginfo=pnginfo_data)
+        image.save(filename, format=image_format, compress_level=PNG_COMPRESS_LEVEL, pnginfo=pnginfo_data)
 
     elif extension.lower() in (".jpg", ".jpeg", ".webp"):
         if image.mode == "RGBA" and extension.lower() in (".jpg", ".jpeg"):

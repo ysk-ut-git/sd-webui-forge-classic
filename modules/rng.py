@@ -74,8 +74,8 @@ def manual_seed(seed):
     if shared.opts.randn_source == "NV":
         global nv_rng
         nv_rng = rng_philox.Generator(seed)
-        return
 
+    # also needed for "NV", since the noise of the masked area uses torch.randn_like
     torch.manual_seed(seed)
 
 

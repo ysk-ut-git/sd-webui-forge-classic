@@ -463,6 +463,7 @@ class Sampler:
         self.p = None
         self.model_wrap_cfg = None
         self.sampler_extra_args = None
+        self.initial_latent = None  # returned when interrupted before the first step is finished
         self.options = {}
 
     def callback_state(self, d):
@@ -480,14 +481,16 @@ class Sampler:
         self.model_wrap_cfg.total_steps = self.config.total_steps(steps)
         state.sampling_steps = steps
         state.sampling_step = 0
+        state.current_latent = None  # do not return the result of a previous pass when interrupted before the first step
 
         try:
             return func()
         except RecursionError:
             print("Encountered RecursionError during sampling; try to use a smaller rho value instead")
-            return state.current_latent
         except InterruptedException:
-            return state.current_latent
+            pass
+
+        return state.current_latent if state.current_latent is not None else self.initial_latent
 
     def number_of_needed_noises(self, p):
         return p.steps

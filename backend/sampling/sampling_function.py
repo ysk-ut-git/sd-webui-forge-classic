@@ -441,7 +441,7 @@ def sampling_prepare(unet: "UnetPatcher", x: torch.Tensor):
 
     if unet.controlnet_linked_list is not None:
         additional_inference_memory += unet.controlnet_linked_list.inference_memory_requirements(unet.model_dtype())
-        additional_model_patchers += unet.controlnet_linked_list.get_models()
+        additional_model_patchers = additional_model_patchers + unet.controlnet_linked_list.get_models()
 
     if unet.has_online_lora():
         lora_memory = utils.nested_compute_size(unet.weight_wrapper_patches, element_size=utils.dtype_to_element_size(unet.model.computation_dtype))

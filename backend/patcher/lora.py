@@ -1,6 +1,7 @@
 # https://github.com/comfyanonymous/ComfyUI/blob/v0.3.77/comfy/lora.py
 
 import logging
+import zlib
 
 import torch
 
@@ -17,18 +18,8 @@ logger = logging.getLogger("lora")
 setup_logger(logger)
 
 
-def string_to_seed(data):
-    crc = 0xFFFFFFFF
-    for byte in data:
-        if isinstance(byte, str):
-            byte = ord(byte)
-        crc ^= byte
-        for _ in range(8):
-            if crc & 1:
-                crc = (crc >> 1) ^ 0xEDB88320
-            else:
-                crc >>= 1
-    return crc ^ 0xFFFFFFFF
+def string_to_seed(data: str) -> int:
+    return zlib.crc32(data.encode("latin-1"))
 
 
 @torch.inference_mode()

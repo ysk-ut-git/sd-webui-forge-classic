@@ -29,7 +29,7 @@ def sha256_from_cache(filename: os.PathLike, title: str, use_addnet_hash=False):
     cached_sha256 = hashes[title].get("sha256", None)
     cached_mtime = hashes[title].get("mtime", 0)
 
-    if ondisk_mtime > cached_mtime or cached_sha256 is None:
+    if ondisk_mtime != cached_mtime or cached_sha256 is None:
         return None
 
     return cached_sha256
@@ -45,12 +45,13 @@ def sha256(filename: os.PathLike, title: str, use_addnet_hash=False):
     if shared.cmd_opts.no_hashing:
         return None
 
+    mtime = os.path.getmtime(filename)
     print(f"Calculating sha256 for {filename}: ", end="", flush=True)
     sha256_value = calculate_sha256_real(filename)
     print(sha256_value)
 
     hashes[title] = {
-        "mtime": os.path.getmtime(filename),
+        "mtime": mtime,
         "sha256": sha256_value,
     }
 
