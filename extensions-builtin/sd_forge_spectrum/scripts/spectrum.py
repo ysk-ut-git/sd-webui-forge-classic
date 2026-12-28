@@ -5,6 +5,8 @@ from lib_spectrum.presets import PresetManager
 
 from modules import scripts
 from modules.infotext_utils import PasteField
+from modules.processing import StableDiffusionProcessingImg2Img
+from modules.sd_samplers_common import setup_img2img_steps
 from modules.ui_components import InputAccordion
 
 PresetManager.load_presets()
@@ -182,6 +184,14 @@ class SpectrumForForge(scripts.Script):
         args = (threshold, start, end, max_skip)
         return forecast, args
 
+    @staticmethod
+    def actual_steps(p) -> int:
+        if p.is_hr_pass:
+            return p.hr_second_pass_steps or p.steps
+        if isinstance(p, StableDiffusionProcessingImg2Img):
+            return setup_img2img_steps(p)[1] + 1  # Denoising Strength skips the first few steps
+        return p.steps
+
     def process_before_every_sampling(self, p, enable: bool, *args, **kwargs):
         if not enable:
             return
@@ -193,7 +203,7 @@ class SpectrumForForge(scripts.Script):
             p.extra_generation_params.update(zip(self.forecast_fields, f_args))
         else:
             unet = p.sd_model.forge_objects.unet
-            steps = p.hr_second_pass_steps if getattr(p, "txt2img_upscale", False) else p.steps
+            steps = self.actual_steps(p)
             p.sd_model.forge_objects.unet = SpectrumNode.patch(unet, steps, *s_args)
             p.extra_generation_params.update(zip(self.spectrum_fields, s_args))
 
