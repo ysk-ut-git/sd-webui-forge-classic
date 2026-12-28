@@ -98,6 +98,7 @@ GPUもモデルも不要です。Forge Neoの `requirements.txt`、PyTorch、`py
 ```
 python -m pytest dev-notes/tests/test_forge_neo_fixes.py
 python dev-notes/tests/spectrum_steps.py
+python dev-notes/tests/compile_graph.py
 AD=/path/adetailer-neo python dev-notes/tests/yolo_reuse.py
 AD=/path/adetailer-neo MODEL=sd15 python dev-notes/tests/adetailer_grid.py
 AD=/path/adetailer-neo python dev-notes/tests/adetailer_bbox.py
@@ -128,7 +129,8 @@ python dev-notes/tests/compare.py before.txt after.txt
 - UNetの演算の約64〜76%がHires. fix。CPUの命令発行は律速にならない見込み。
 - 1ステップの時間は、2048pxが1024pxの約5.3倍なら計算どおり。大幅に長ければ、VRAM不足(ログの `loaded partially`)か実装側の問題を調べる。
 - Hires stepsはすでに10〜15なので、`INSTALL.md` の5の1番目は実施済みに近い。次の候補は、倍率を1.5倍に(Hires部分の演算が約52%減)、Hires stepsを15から10に(約33%減)、Spectrum、ADetailerの解像度の上限。どれも画像が変わる。
-- 画像をほぼ保つ方法では、まず `--fast-fp16` を試す(効果は不明)。同じシードで、2枚目の時間と画像を付ける前後で比べる。
+- 次に試すのは `--fast-fp16 --autotune`(手順は `INSTALL.md` の5、根拠は `PERFORMANCE.md` の「理論と実用の差」)。3090のSDXLで時間が約20%減った報告がある。画像は変わる。利用者の結果はまだない。
+- 標準の3090は、SDXLの生成全体で約49 TFLOP/秒という別の公開値もある。上の目安は約43で計算しているので、実測が1〜2割短くても不思議はない。
 
 ## 次にすること
 1. 利用者の実測を待つ。必要な情報は、導入方法、修正前後の生成時間(起動後2枚目)、1枚分のコンソールログ、上の未回答の設定。
