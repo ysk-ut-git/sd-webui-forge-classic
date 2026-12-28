@@ -6,6 +6,7 @@ import gradio as gr
 import gradio.blocks
 import gradio.component_meta
 import gradio.events
+import gradio_client.utils
 from gradio.context import get_blocks_context
 
 from modules import patches, scripts, ui_tempdir
@@ -87,10 +88,19 @@ def Blocks_get_config_file(self, *args, **kwargs):
     return config
 
 
+def json_schema_to_python_type(schema, defs):
+    # pydantic 2.11+ emits `additionalProperties: true`, which gradio_client 1.2 fails to parse
+    if isinstance(schema, bool):
+        return "Any"
+
+    return original_json_schema_to_python_type(schema, defs)
+
+
 original_IOComponent_init = patches.patch(__name__, obj=gr.components.Component, field="__init__", replacement=IOComponent_init)
 original_Block_get_config = patches.patch(__name__, obj=gradio.blocks.Block, field="get_config", replacement=Block_get_config)
 original_BlockContext_init = patches.patch(__name__, obj=gradio.blocks.BlockContext, field="__init__", replacement=BlockContext_init)
 original_Blocks_get_config_file = patches.patch(__name__, obj=gradio.blocks.Blocks, field="get_config_file", replacement=Blocks_get_config_file)
+original_json_schema_to_python_type = patches.patch(__name__, obj=gradio_client.utils, field="_json_schema_to_python_type", replacement=json_schema_to_python_type)
 
 
 ui_tempdir.install_ui_tempdir_override()
