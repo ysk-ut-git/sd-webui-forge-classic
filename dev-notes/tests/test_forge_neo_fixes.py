@@ -277,3 +277,91 @@ def test_interrupt_skips_hr(monkeypatch):
     monkeypatch.setattr(p,"txt2img_image_conditioning",lambda x:None,raising=False)
     monkeypatch.setattr(shared.state,"interrupted",True)
     assert p.sample(None,None,[1],[1],0,["x"]) is lat and calls==[]
+
+
+# Python 3.14
+def test_shared_properties_are_not_shadowed(monkeypatch):
+    model=object(); monkeypatch.setattr(sd_models.model_data,"sd_model",model)
+    monkeypatch.setitem(shared.opts.data,"batch_cond_uncond",False)
+    def read(): return shared.sd_model, shared.batch_cond_uncond
+    assert all(read()==(model,False) for _ in range(100))   # wrong from the 2nd read, when shadowed
+
+def test_gradio_schema_bool():
+    import modules.gradio_extensions, gradio_client.utils as U
+    assert U.json_schema_to_python_type({"type":"object","additionalProperties":True})=="Dict(str, Any)"
+
+@pytest.mark.parametrize("line,met",[('pip==0.1;python_version<"3.0"',True),('nope==1;python_version<"3.0"',True),('nope==1;python_version>="3.0"',False),('nope==1',False)])
+def test_requirements_marker(tmp_path,line,met):
+    from modules import launch_utils
+    f=tmp_path/"r.txt"; f.write_text("numpy==1.0\n"+line+"\n"); assert launch_utils.requirements_met(str(f)) is met
+
+# --- load / sampling / output pipeline ---
+def test_ignore_start_is_one_prefix(capsys):
+    from backend.state_dict import load_state_dict
+    m=torch.nn.ModuleDict({k:torch.nn.Linear(1,1,bias=False) for k in ("model","lm_head","other")})
+    load_state_dict(m,{"other.weight":torch.ones(1,1)},ignore_start="lm_head.")
+    s=capsys.readouterr().out; assert "model.weight" in s and "lm_head" not in s
+    load_state_dict(m,{"other.weight":torch.ones(1,1)},ignore_start=["lm_head","model"]); assert "Missing" not in capsys.readouterr().out
+
+def _sampler():
+    s=sd_samplers_common.Sampler("x"); s.model_wrap_cfg=NS(); s.config=sd_samplers_common.SamplerData("x",None,[],{}); return s
+
+@pytest.mark.parametrize("exc",[sd_samplers_common.InterruptedException,RecursionError])
+def test_interrupt_before_first_step(exc):
+    s=_sampler(); s.initial_latent=x=torch.ones(1,4,8,8); shared.state.current_latent=torch.zeros(1,4,2,2)  # left by the previous pass
+    def stop(): raise exc
+    assert s.launch_sampling(3,stop) is x
+    y=torch.zeros(1,4,8,8)
+    def later(): sd_samplers_common.store_latent(y); raise exc
+    assert s.launch_sampling(3,later) is y
+
+@pytest.mark.parametrize("src",["CPU","NV"])
+def test_mask_noise_follows_seed(src,monkeypatch):
+    monkeypatch.setitem(shared.opts.data,"randn_source",src); r=[]
+    for _ in range(2): rng.ImageRNG((4,8,8),[5]).next(); r.append(torch.randn_like(torch.zeros(4)))
+    assert torch.equal(*r)
+
+@pytest.mark.parametrize("skip,expected",[(0.,[7]*4),(.25,[1,7,7,7]),(.5,[1,1,7,7]),(1.,[1]*4)])
+def test_skip_early_cond(skip,expected,monkeypatch):
+    from modules import sd_samplers_cfg_denoiser as D
+    got=[]; monkeypatch.setattr(D,"sampling_function",lambda s,**k:(got.append(k["cond_scale"]),(torch.zeros(1,4,2,2),)*3)[1])
+    monkeypatch.setattr(D.prompt_parser,"reconstruct_multicond_batch",lambda c,i:([],c)); monkeypatch.setattr(D.prompt_parser,"reconstruct_cond_batch",lambda c,i:c)
+    monkeypatch.setattr(D.sd_samplers_common,"apply_refiner",lambda *a:False); monkeypatch.setitem(shared.opts.data,"skip_early_cond",skip)
+    monkeypatch.setattr(shared.state,"interrupted",False); monkeypatch.setattr(shared.state,"skipped",False)
+    d=D.CFGDenoiser(NS()); d.p=NS(is_hr_pass=False,extra_generation_params={},scripts=None); d.total_steps=4; x=torch.zeros(1,4,2,2)
+    for _ in range(4): d(x,torch.ones(1),x,x,7,0.,None)
+    assert got==expected
+
+def test_replaced_with_older_file(tmp_path):
+    from modules import hashes, cache
+    f=tmp_path/"a.bin"; f.write_bytes(b"new"); a=hashes.sha256(str(f),"t/a"); v=cache.cached_data_for_file("t","a",str(f),lambda:"new")
+    f.write_bytes(b"old"); os.utime(f,(1e9,1e9))
+    assert hashes.sha256(str(f),"t/a")!=a and cache.cached_data_for_file("t","a",str(f),lambda:"old")=="old"!=v
+
+def test_vae_clone_keeps_everything():
+    from backend.patcher.vae import VAE
+    v=VAE(no_init=True)
+    names="output_channels memory_used_encode memory_used_decode upscale_ratio downscale_ratio upscale_index_formula downscale_index_formula latent_dim latent_channels first_stage_model device vae_dtype output_device is_wan".split()
+    for n in names: setattr(v,n,object())
+    v.patcher=NS(clone=lambda:"p"); c=v.clone(); assert all(getattr(c,n) is getattr(v,n) for n in names)
+
+def test_vae_posterior_is_reproducible():
+    from backend.nn.vae import DiagonalGaussianDistribution as G
+    z=torch.zeros(1,8,4,4); torch.manual_seed(1); s=torch.get_rng_state(); a=G(z).sample(); assert torch.equal(s,torch.get_rng_state())
+    torch.manual_seed(2); assert torch.equal(a,G(z).sample()) and a.std()>.5
+
+def test_png_output(tmp_path):
+    im=Image.fromarray(np.random.default_rng(0).integers(0,255,(64,64,3),dtype=np.uint8)); f=str(tmp_path/"a.png")
+    images.save_image_with_geninfo(im,None,f); r=Image.open(f); assert "parameters" not in r.info and np.array_equal(np.asarray(r),np.asarray(im))
+    images.save_image_with_geninfo(im,"info",f); assert Image.open(f).info["parameters"]=="info"
+
+def test_key_seed_is_crc32():
+    from backend.patcher.lora import string_to_seed
+    assert string_to_seed("123456789")==0xCBF43926  # standard check value; the seed must not change
+
+def test_sampling_prepare_does_not_accumulate(monkeypatch):
+    from backend.sampling import sampling_function as F
+    monkeypatch.setattr(F.memory_management,"load_models_gpu",lambda **k:None); c=NS(inference_memory_requirements=lambda d:0,get_models=lambda:["c"])
+    u=NS(memory_required=lambda s:0,extra_preserved_memory_during_sampling=0,extra_model_patchers_during_sampling=["e"],controlnet_linked_list=c,model_dtype=lambda:None,has_online_lora=lambda:False,model=None,list_controlnets=lambda:[])
+    for _ in range(2): F.sampling_prepare(u,torch.zeros(1,4,8,8))
+    assert u.extra_model_patchers_during_sampling==["e"]

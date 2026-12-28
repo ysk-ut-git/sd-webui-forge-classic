@@ -56,6 +56,9 @@ git clone -b my-fixes https://github.com/ysk-ut-git/adetailer-neo ADetailer-Neo
 - サンプラーがDPM++ 2s a RFかKohaku LoNyu Yogで、`[A:B:0.5]` のようなプロンプト編集を使う
 - VAEの縮小率が8倍でないモデルで、シードのリサイズを使う
 - Hires. fixやimg2imgでSpectrumを使う
+- Settingsの「Ignore Negative Prompt during Early Steps」を0以外にしている
+- 乱数の設定が「NV」で、inpaintかADetailerを使う(以前は毎回変わっていた)
+- img2img、inpaint、ADetailer、Hires. fix(画像を拡大する方式)を使う。違いはごくわずかなはずだが、学習済みモデルでは未確認(以前も実行ごとにわずかに変わっていた)
 
 ## 5. さらに速くする設定
 どれも画像が変わります。**1つずつ変えて**、画質と時間を比べます。
@@ -96,6 +99,11 @@ set COMMANDLINE_ARGS=--model-ref "D:\元のフォルダ\models"
 
 ## 8. あとから更新する
 修正版が新しくなったら、両方のフォルダで `git pull` を実行します。公式の更新は自動では入りません。取り込むには、修正版との統合作業が必要です。
+
+## Python 3.14を使う場合
+Pythonは3.13を勧めます。いま3.13で動いているなら、変える必要はありません。3.14はLinuxで動作を確かめましたが、Windowsの実機では未確認です。
+
+切り替えるときは、Forge Neoの `venv` フォルダの名前を `venv-313` に変えてから、3.14で `webui-user.bat` を起動します。部品は自動で入り直します。戻すときは、新しい `venv` を消し、`venv-313` を `venv` に戻します。
 
 ## 困ったとき
 | 表示 | 対応 |
