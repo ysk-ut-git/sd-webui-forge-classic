@@ -57,6 +57,8 @@ git clone -b my-fixes https://github.com/ysk-ut-git/adetailer-neo ADetailer-Neo
 - VAEの縮小率が8倍でないモデルで、シードのリサイズを使う
 - Hires. fixやimg2imgでSpectrumを使う
 - Settingsの「Ignore Negative Prompt during Early Steps」を0以外にしている
+- ADetailerで複数の顔を検出し、「Mask: Dilation (+) / Erosion (-)」を負にするか、img2imgのマスクで一部の顔を除くか、「Merge」を使う
+- ADetailerで「Merge and Invert」を使う
 - 乱数の設定が「NV」で、inpaintかADetailerを使う(以前は毎回変わっていた)
 - img2img、inpaint、ADetailer、Hires. fix(画像を拡大する方式)を使う。違いはごくわずかなはずだが、学習済みモデルでは未確認(以前も実行ごとにわずかに変わっていた)
 

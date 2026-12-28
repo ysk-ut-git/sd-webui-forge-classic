@@ -77,8 +77,13 @@
 - LoRAあり(350層)でも、画像とUNetの重みが一致。ADetailerの模擬19条件も一致。
 - 3.14で、サーバーを起動してAPIからtxt2img、Hires. fix、img2imgを実行し、保存まで確認。
 
-## 見つけたが、まだ直していない不具合
-ADetailerで検出枠とマスクの対応がずれる(公式版からある)。負の「Mask erosion/dilation」で小さな顔のマスクが消えるか、img2imgのマスクで一部の顔が除かれると、残りの顔に別の顔の縦横比とデノイズの強さが使われる。「Merge」でも最初の顔の枠だけを使う。直すとこの条件で画像が変わるため、利用者に確認する。
+## ADetailerの枠とマスクのずれ(2026-12-28に修正)
+公式版からある不具合。マスクだけを間引き、検出枠を残していたため、残りの顔に別の顔の縦横比とデノイズの強さが使われていた。枠とマスクを組で扱うように直した(`adetailer-neo` の `mask.py`、`mediapipe.py`、`scripts/adetailer.py`)。
+
+- 「Merge」は、すべての顔を囲む枠を使う。
+- 「Merge and Invert」は、背景の枠を使う。枠が画像全体になり、顔の大きさに応じたデノイズの調整では強さが0になるか、負の指数で割り算のエラーになるため、調整をかけない。
+- MediaPipeのメッシュで画像の外に出た顔は、マスクも除く(コードを読んで修正。再現テストなし)。
+- 確認: `adetailer_bbox.py` の13項目が3.13と3.14で成功(修正前は9項目が不一致)。`adetailer_sim.py` の19条件は、修正前後で画像が一致。
 
 ## 未確認・未調査
 - GPUと学習済みモデルでの画像、生成時間、VRAM使用量
@@ -95,6 +100,7 @@ python -m pytest dev-notes/tests/test_forge_neo_fixes.py
 python dev-notes/tests/spectrum_steps.py
 AD=/path/adetailer-neo python dev-notes/tests/yolo_reuse.py
 AD=/path/adetailer-neo MODEL=sd15 python dev-notes/tests/adetailer_grid.py
+AD=/path/adetailer-neo python dev-notes/tests/adetailer_bbox.py
 
 # 修正前後の比較(MODELはxl、sd15、other)
 AD=/path/修正前 MODEL=xl python dev-notes/tests/adetailer_sim.py > before.txt 2>&1
