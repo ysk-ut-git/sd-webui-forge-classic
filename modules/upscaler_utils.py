@@ -1,4 +1,5 @@
 import logging
+import math
 from functools import wraps
 from typing import Callable
 
@@ -122,11 +123,12 @@ def torch_bgr_to_pil_image(tensor: torch.Tensor) -> Image.Image:
 def upscale_tensor_tiles(model: Callable, tensor: torch.Tensor, tile_size: int, overlap: int, desc: str) -> torch.Tensor:
     _, _, H_in, W_in = tensor.shape
     stride = tile_size - overlap
-    n_tiles_x, n_tiles_y = (W_in + stride - 1) // stride, (H_in + stride - 1) // stride
-    total_tiles = n_tiles_x * n_tiles_y
-
-    if tile_size <= 0 or total_tiles <= 4:
+    if tile_size <= 0 or ((W_in + stride - 1) // stride) * ((H_in + stride - 1) // stride) <= 4:
         return _model(model, tensor)
+
+    # skip the trailing tiles that lie entirely within the overlap of the previous ones
+    n_tiles_x, n_tiles_y = max(1, math.ceil((W_in - overlap) / stride)), max(1, math.ceil((H_in - overlap) / stride))
+    total_tiles = n_tiles_x * n_tiles_y
 
     device = tensor.device
     dtype = tensor.dtype  # Accumulate in native model dtype
@@ -246,7 +248,7 @@ def upscale_with_model_cpu(
             newrow = []
             for x, w, tile in row:
                 if shared.state.interrupted:
-                    break
+                    return img
                 logger.debug("Tile (%d, %d) %s...", x, y, tile)
                 output = upscale_pil_patch(model, tile)
                 scale_factor = output.width // tile.width

@@ -54,11 +54,13 @@ def delete_base_vae():
 
 def restore_base_vae(model):
     global loaded_vae_file
+    loaded_vae_file = None
     if base_vae is None:
         return
-    memory_management.logger.debug("Restoring Original VAE...")
-    _load_vae_dict(model, base_vae)
-    loaded_vae_file = None
+    if model.sd_checkpoint_info is checkpoint_info:
+        memory_management.logger.debug("Restoring Original VAE...")
+        _load_vae_dict(model, base_vae)
+    # otherwise the checkpoint was swapped (e.g. by Refiner / Hires. fix), and the new model already has its own VAE
     delete_base_vae()
 
 
@@ -89,13 +91,23 @@ def refresh_vae_list():
         vae_dict[name] = filepath
 
 
+def resolve_vae(vae: str) -> os.PathLike:
+    """Accept either a file name or a path; return `None` if the VAE should not be changed"""
+    if vae in (None, "", "None", "Automatic"):
+        return None
+    return vae_dict.get(vae, vae)
+
+
 def reload_vae_weights(vae: str) -> bool:
-    if vae in (None, "None"):
+    global loaded_vae_file
+
+    if (vae := resolve_vae(vae)) is None:
         return False
 
-    store_base_vae(shared.sd_model)
     vae_sd = utils.load_torch_file(vae)
+    store_base_vae(shared.sd_model)
     _load_vae_dict(shared.sd_model, vae_sd)
+    loaded_vae_file = vae
     return True
 
 

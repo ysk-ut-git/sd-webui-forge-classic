@@ -32,6 +32,10 @@ def process_string_tag(tag):
     return str(tag)
 
 
+def process_list_tag(tag):
+    return [x for x in (x.strip() for x in str(tag).split(",")) if x]
+
+
 def process_int_tag(tag):
     return int(tag)
 
@@ -52,7 +56,7 @@ prompt_tags = {
     "prompt_for_display": process_string_tag,
     "prompt": process_string_tag,
     "negative_prompt": process_string_tag,
-    "styles": process_string_tag,
+    "styles": process_list_tag,
     "seed": process_int_tag,
     "subseed": process_int_tag,
     "subseed_strength": process_float_tag,
@@ -247,7 +251,7 @@ class PromptsFromTexts(scripts.Script):
             images += proc.images
 
             if checkbox_iterate:
-                p.seed = p.seed + (p.batch_size * p.n_iter)
+                p.seed = p.seed + (copy_p.batch_size * copy_p.n_iter)
 
             all_prompts += proc.all_prompts
             all_negative_prompts += proc.all_negative_prompts
